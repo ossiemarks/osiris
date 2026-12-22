@@ -43,7 +43,7 @@ import { attachTransit, type TransitStatus } from '@/lib/transit-layer';
 import { installReliefProtocol } from '@/lib/lidar/relief-tiles';
 import { BASEMAP_PROTOCOL, basemapRequestUrl, basemapTileLoader } from '@/lib/basemap/tile-backup';
 import { syncLidarLayers } from '@/lib/lidar/map-layers';
-import { displayPosition } from '@/lib/shodan';
+import { displayPosition } from '@/lib/shodan-display';
 import type { LidarMapOverlay } from '@/lib/lidar/store';
 
 /** The catalogue fields the satellite layer and its popup actually read. */

@@ -9,8 +9,8 @@
  * only searches when it is switched on. The account status call is free.
  *
  * Shodan places a host by its IP, which is often a city centroid, so many hosts
- * share one coordinate. Rows keep the reported position; displayPosition()
- * spreads stacked points for drawing only, and every card says the place is
+ * share one coordinate. Rows keep the reported position (shodan-display.ts
+ * spreads stacked points for drawing only), and every card says the place is
  * approximate.
  */
 import fs from 'node:fs';
@@ -117,23 +117,6 @@ export function clampRadiusKm(value: unknown): number {
   const number = Number(value);
   if (value === null || value === '' || !Number.isFinite(number)) return SHODAN_RADIUS_KM.default;
   return Math.min(SHODAN_RADIUS_KM.max, Math.max(SHODAN_RADIUS_KM.min, number));
-}
-
-/**
- * Where to draw a host: a stable offset of at most about 150 m, so hosts that
- * share a centroid fan out instead of stacking. The record keeps its own place.
- */
-export function displayPosition(row: Pick<ShodanHost, 'stableId' | 'lat' | 'lon'>): { lat: number; lon: number } {
-  let hash = 2166136261;
-  for (const char of row.stableId) {
-    hash ^= char.charCodeAt(0);
-    hash = Math.imul(hash, 16777619) >>> 0;
-  }
-  const angle = ((hash % 360) * Math.PI) / 180;
-  const radiusM = 40 + ((hash >>> 9) % 110);
-  const dLat = (radiusM * Math.cos(angle)) / 111_320;
-  const dLon = (radiusM * Math.sin(angle)) / (111_320 * Math.max(0.2, Math.cos((row.lat * Math.PI) / 180)));
-  return { lat: row.lat + dLat, lon: row.lon + dLon };
 }
 
 /* ── the daily budget ─────────────────────────────────────────────────── */

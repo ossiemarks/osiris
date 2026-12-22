@@ -7,13 +7,13 @@ import {
   SHODAN_QUERY,
   ShodanError,
   clampRadiusKm,
-  displayPosition,
   isSameSiteRequest,
   normalizeBudget,
   normalizeShodanMatches,
   resetShodanState,
   searchShodan,
 } from './shodan';
+import { displayPosition } from './shodan-display';
 
 const match = (over: Record<string, unknown> = {}) => ({
   ip_str: '203.0.113.7', port: 443, transport: 'tcp', product: 'nginx', timestamp: '2026-12-01T10:00:00.000000',
