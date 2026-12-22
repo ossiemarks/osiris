@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- rows are read loosely in tests */
 import os from 'node:os';
+import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -52,6 +53,9 @@ describe('search limits', () => {
   it('accepts filter text but not a quote-breaking one', () => {
     expect(SHODAN_QUERY.test('port:443 product:nginx')).toBe(true);
     expect(SHODAN_QUERY.test('a;b')).toBe(false);
+    expect(SHODAN_QUERY.test('org:"Example Ltd" port:22')).toBe(true);
+    expect(SHODAN_QUERY.test('org:"Example')).toBe(false);
+    expect(SHODAN_QUERY.test('"')).toBe(false);
   });
 
   it('spreads hosts that share a point by under 200 m, the same way each time', () => {
@@ -74,14 +78,31 @@ describe('same-site gate', () => {
     expect(isSameSiteRequest(req({ 'sec-fetch-site': 'cross-site' }))).toBe(false);
     expect(isSameSiteRequest(req({ origin: 'https://evil.example', host: 'localhost:3000' }))).toBe(false);
     expect(isSameSiteRequest(req({ origin: 'http://localhost:3000', host: 'localhost:3000' }))).toBe(true);
-    expect(isSameSiteRequest(req({}))).toBe(true);
+    expect(isSameSiteRequest(req({ 'sec-fetch-site': 'same-origin' }))).toBe(true);
+    expect(isSameSiteRequest(req({ referer: 'http://localhost:3000/', host: 'localhost:3000' }))).toBe(true);
+  });
+
+  it('refuses a request that cannot show where it came from', () => {
+    expect(isSameSiteRequest(req({}))).toBe(false);
+    expect(isSameSiteRequest(req({ host: 'localhost:3000' }))).toBe(false);
+    expect(isSameSiteRequest(req({ 'sec-fetch-site': 'same-site' }))).toBe(false);
+    expect(isSameSiteRequest(req({ 'sec-fetch-site': 'none' }))).toBe(false);
+    expect(isSameSiteRequest(req({ referer: 'https://evil.example/', host: 'localhost:3000' }))).toBe(false);
+    expect(isSameSiteRequest(req({ origin: 'null', host: 'localhost:3000' }))).toBe(false);
   });
 });
 
 describe('searchShodan', () => {
   const area = { lat: 51.5, lon: -0.12, radiusKm: 10, query: '' };
   beforeEach(() => { resetShodanState(); process.env.SHODAN_BUDGET_FILE = path.join(os.tmpdir(), `osiris-shodan-budget-${process.pid}.json`); process.env.SHODAN_API_KEY = 'test-key'; process.env.SHODAN_DAILY_QUERY_BUDGET = '1'; });
-  afterEach(() => { vi.unstubAllGlobals(); delete process.env.SHODAN_API_KEY; delete process.env.SHODAN_DAILY_QUERY_BUDGET; delete process.env.SHODAN_BUDGET_FILE; resetShodanState(); });
+  afterEach(() => { vi.unstubAllGlobals(); fs.rmSync(process.env.SHODAN_BUDGET_FILE!, { force: true }); delete process.env.SHODAN_API_KEY; delete process.env.SHODAN_DAILY_QUERY_BUDGET; delete process.env.SHODAN_BUDGET_FILE; resetShodanState(); });
+
+  it('puts the area filter ahead of the free text', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ matches: [], total: 0 })));
+    vi.stubGlobal('fetch', fetchMock);
+    await searchShodan({ ...area, query: 'port:22' });
+    expect(new URL(fetchMock.mock.calls[0][0]).searchParams.get('query')).toBe('geo:51.5000,-0.1200,10 port:22');
+  });
 
   it('is unconfigured without a key', async () => {
     delete process.env.SHODAN_API_KEY;

@@ -25,8 +25,8 @@ const MAX_CACHED_AREAS = 200;
 
 /** Search radius the proxy accepts, in kilometres. */
 export const SHODAN_RADIUS_KM = Object.freeze({ min: 1, max: 50, default: 10 });
-/** A free-text filter: Shodan filter syntax, without quotes that could break the geo filter. */
-export const SHODAN_QUERY = /^[A-Za-z0-9 _.:/*,"@-]{0,120}$/;
+/** A free-text filter: Shodan filter syntax, with any double quotes in pairs. */
+export const SHODAN_QUERY = /^(?=(?:[^"]*"[^"]*")*[^"]*$)[A-Za-z0-9 _.:/*,"@-]{0,120}$/;
 
 export interface ShodanHost {
   stableId: string;
@@ -254,7 +254,7 @@ export async function searchShodan(area: ShodanArea, now = Date.now()): Promise<
     pending = (async () => {
       const url = new URL(SEARCH_URL);
       url.searchParams.set('key', apiKey());
-      url.searchParams.set('query', `${area.query ? `${area.query} ` : ''}geo:${area.lat.toFixed(4)},${area.lon.toFixed(4)},${Math.round(area.radiusKm)}`);
+      url.searchParams.set('query', `geo:${area.lat.toFixed(4)},${area.lon.toFixed(4)},${Math.round(area.radiusKm)}${area.query ? ` ${area.query}` : ''}`);
       if (!reserveCredit(now)) throw new ShodanError('budget_exhausted', 429);
       const payload = await upstreamJson(url.href, 45_000);
       const rows = normalizeShodanMatches(payload);
@@ -277,14 +277,18 @@ export async function searchShodan(area: ShodanArea, now = Date.now()): Promise<
 
 /**
  * Whether a request came from this site's own pages. The search spends the
- * operator's credits, so a page on another origin must not be able to call it.
+ * operator's credits, so a request that cannot show where it came from is
+ * refused. A browser's Sec-Fetch-Site decides when present; it is only sent in
+ * secure contexts, so otherwise the Origin or Referer host must match. A client
+ * outside a browser can forge these: the daily budget is what bounds that.
  */
 export function isSameSiteRequest(req: Request): boolean {
-  if (req.headers.get('sec-fetch-site') === 'cross-site') return false;
-  const origin = req.headers.get('origin');
-  if (!origin) return true;
+  const site = req.headers.get('sec-fetch-site');
+  if (site) return site === 'same-origin';
+  const source = req.headers.get('origin') || req.headers.get('referer');
+  if (!source) return false;
   try {
-    return new URL(origin).host === (req.headers.get('x-forwarded-host') || req.headers.get('host'));
+    return new URL(source).host === (req.headers.get('x-forwarded-host') || req.headers.get('host'));
   } catch {
     return false;
   }
