@@ -305,6 +305,7 @@ export const LAYERS: Record<string, string> = {
   cyber_attacks: 'cyber attack indicators',
   gdelt_events: 'GDELT news events',
   cf_outages: 'internet outages (Cloudflare Radar)',
+  shodan: 'internet-exposed hosts and devices near the map centre (Shodan)',
   malware: 'malware command-and-control servers',
   balloons: 'high-altitude balloons',
 };

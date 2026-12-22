@@ -585,6 +585,7 @@ export default function Dashboard() {
     gdelt_events: false,
     cf_outages: false,
     cf_attacks: false,
+    shodan: false,
   });
   // ── OI ASSIST ── the conversation, and the page it works: the camera, the
   // layers, the panels, the live data, and what it marks on the map. It lives
@@ -792,6 +793,10 @@ export default function Dashboard() {
     fetch('/api/cloudflare-radar?probe=1')
       .then(r => (r.ok ? r.json() : null))
       .then(p => { if (p) setCapabilities(c => ({ ...c, cloudflare: !!p.configured })); })
+      .catch(() => { /* leave the layer hidden */ });
+    fetch('/api/shodan/status')
+      .then(r => (r.ok ? r.json() : null))
+      .then(p => { if (p) setCapabilities(c => ({ ...c, shodan: !!p.configured })); })
       .catch(() => { /* leave the layer hidden */ });
 
     // Once the user interacts, a late IP-location response must not steal the
@@ -1264,6 +1269,20 @@ export default function Dashboard() {
     }
 
   }, [activeLayers]);
+
+  // ── SHODAN — the hosts around the map centre, searched once when the layer is
+  // switched on. Each uncached area spends a Shodan query credit, so it does not
+  // follow the camera, and a failed search is not retried until the layer is
+  // switched off and on again.
+  const shodanSearchedRef = useRef(false);
+  const shodanOn = !!(activeLayers as any).shodan;
+  useEffect(() => {
+    if (!shodanOn) { shodanSearchedRef.current = false; return; }
+    if (shodanSearchedRef.current || !mapCenter) return;
+    shodanSearchedRef.current = true;
+    const qs = new URLSearchParams({ lat: mapCenter.lat.toFixed(4), lon: mapCenter.lng.toFixed(4), radius_km: '10' });
+    fetchEndpoint(`/api/shodan/search?${qs}`, d => ({ shodan_hosts: d.rows ?? [] }));
+  }, [shodanOn, mapCenter, fetchEndpoint]);
 
   // ── LAYER-AWARE POLLING — only poll data for active layers ──
   useEffect(() => {

@@ -85,6 +85,7 @@ import { fetchNewMexicoCameras } from './new-mexico';
 import { fetchArlingtonCameras } from './arlington';
 import { fetchNewJerseyCameras } from './new-jersey';
 import { fetchScotlandCameras } from './scotland';
+import { fetchTrafficWalesCameras } from './trafficwales';
 import { fetchSouthAfricaCameras } from './south-africa';
 import { fetchJapanRoadCameras } from './japan-roads';
 import { fetchUsgsRiverCameras } from './usgs-rivers';
@@ -479,6 +480,8 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   'usgs-volcanoes': fetchUsgsVolcanoCameras,
   'ireland': fetchIrelandCameras,
   'scotland': fetchScotlandCameras,
+  /* South Wales trunk roads (Traffic Wales Data Services; needs credentials). */
+  'south-wales': fetchTrafficWalesCameras,
   'south-africa': fetchSouthAfricaCameras,
   'canada': fetchCanadaCameras,
   'york-region': fetchYorkRegionCameras,
@@ -1048,6 +1051,8 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   // Ireland (TII) and Scotland (Traffic Scotland)
   if (lat > 51.3 && lat < 55.5 && lng > -10.7 && lng < -5.9) regions.push('ireland');
   if (lat > 54.6 && lat < 60.9 && lng > -8.7 && lng < -0.7) regions.push('scotland');
+  // South Wales (Traffic Wales), inside the 'uk' box
+  if (lat > 51.3 && lat < 52.05 && lng > -5.4 && lng < -2.6) regions.push('south-wales');
 
   // Middle East
   const inMiddleEast = lat > 29 && lat < 34.5 && lng > 34 && lng < 36.5;

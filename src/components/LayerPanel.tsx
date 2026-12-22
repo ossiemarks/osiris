@@ -153,6 +153,7 @@ const LAYER_GROUPS: LayerGroupDef[] = [
     layers: [
       { key: 'cf_outages', label: 'Internet Outages', dataKey: 'cf_outages', requires: 'cloudflare' },
       { key: 'cf_attacks', label: 'Attack Origins', dataKey: 'cf_attack_origins', requires: 'cloudflare' },
+      { key: 'shodan', label: 'Shodan Hosts', description: 'Exposed devices near the map centre · uses a query credit', dataKey: 'shodan_hosts', requires: 'shodan' },
     ],
   },
   {

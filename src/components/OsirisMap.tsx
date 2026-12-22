@@ -43,6 +43,7 @@ import { attachTransit, type TransitStatus } from '@/lib/transit-layer';
 import { installReliefProtocol } from '@/lib/lidar/relief-tiles';
 import { BASEMAP_PROTOCOL, basemapRequestUrl, basemapTileLoader } from '@/lib/basemap/tile-backup';
 import { syncLidarLayers } from '@/lib/lidar/map-layers';
+import { displayPosition } from '@/lib/shodan';
 import type { LidarMapOverlay } from '@/lib/lidar/store';
 
 /** The catalogue fields the satellite layer and its popup actually read. */
@@ -67,7 +68,7 @@ const CLICKABLE_LAYERS: ReadonlySet<string> = new Set(['conflict-icons','cctv-do
   'gdelt-dots','weather-dots','infra-dots','maritime-dots','choke-dots','news-dots',
   'balloon-dots','rad-dots','ship-dots','sweep-device-dots','scan-targets-dots',
   'sdk-sea','sdk-air','sdk-intel','malware-dots','cyber-heads','gdelt-events-dots',
-  'cf-outage-dots','cf-attack-dots','flight-dots','military-dots','jet-dots','private-dots','alert-pin-dots',
+  'cf-outage-dots','cf-attack-dots','shodan-dots','flight-dots','military-dots','jet-dots','private-dots','alert-pin-dots',
   'transit-coverage-dots','fl-commercial','fl-private','fl-jets','fl-military','sel-ac-icon']);
 
 /** The aircraft layers, their icons and the palette colour each is drawn in. */
@@ -659,7 +660,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       createDot(map, 'dot-fire', isGhost ? phantomPurple : '#E65100', 10);
       createDot(map, 'dot-cctv', cameraColor, 10);
 
-      const sources = ['flights','military','jets','private-fl','satellites','earthquakes','gdelt','day-night','cctv','fires','weather','infrastructure','maritime','maritime-choke','maritime-ships','live-news','conflict-zones', 'war-alerts-targets', 'war-alerts-lines', 'balloons', 'radiation', 'ip-sweep-devices', 'ip-sweep-pulse', 'ip-sweep-connections', 'scan-targets', 'sdk-entities', 'sdk-links', 'malware-nodes', 'malware-new', 'cyber-heads', 'gdelt-events', 'cf-outages', 'cf-attacks', 'alert-pins', 'cctv-picked'];
+      const sources = ['flights','military','jets','private-fl','satellites','earthquakes','gdelt','day-night','cctv','fires','weather','infrastructure','maritime','maritime-choke','maritime-ships','live-news','conflict-zones', 'war-alerts-targets', 'war-alerts-lines', 'balloons', 'radiation', 'ip-sweep-devices', 'ip-sweep-pulse', 'ip-sweep-connections', 'scan-targets', 'sdk-entities', 'sdk-links', 'malware-nodes', 'malware-new', 'cyber-heads', 'gdelt-events', 'cf-outages', 'cf-attacks', 'alert-pins', 'cctv-picked', 'shodan-hosts'];
       sources.forEach(s => map.addSource(s, { type: 'geojson', data: EMPTY_FC }));
 
       // ── FLIGHT ROUTE VISUALIZATION SOURCES & LAYERS ──
@@ -857,6 +858,18 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         'text-size': 9, 'text-font': ['Noto Sans Bold'],
         'text-offset': [0, 1.6], 'text-allow-overlap': false,
       }, paint: { 'text-color': '#FF6B6B', 'text-halo-color': '#000', 'text-halo-width': 1.5, 'text-opacity': 0.9 }});
+
+      /* ── Shodan — internet-exposed hosts; red when Shodan lists a CVE for them ── */
+      map.addLayer({ id: 'shodan-halo', type: 'circle', source: 'shodan-hosts', paint: {
+        'circle-radius': ['interpolate',['linear'],['zoom'], 3,6, 10,12, 16,18],
+        'circle-color': ['case',['>',['get','vulnCount'],0],'#FF3D3D','#B388FF'], 'circle-opacity': 0.14, 'circle-blur': 0.8,
+      }});
+      map.addLayer({ id: 'shodan-dots', type: 'circle', source: 'shodan-hosts', paint: {
+        'circle-radius': ['interpolate',['linear'],['zoom'], 3,3, 10,5, 16,7],
+        'circle-color': ['case',['>',['get','vulnCount'],0],'#FF3D3D','#B388FF'],
+        'circle-opacity': 0.9,
+        'circle-stroke-width': 1, 'circle-stroke-color': '#000000', 'circle-stroke-opacity': 0.7,
+      }});
 
       // Weather Events (NASA EONET) — deep violet
       map.addLayer({ id: 'weather-glow', type: 'circle', source: 'weather', paint: {
@@ -1652,6 +1665,38 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       }));
     });
 
+    // ── Shodan: an internet-exposed host ──
+    map.on('click', 'shodan-dots', e => {
+      if (!e.features?.length) return;
+      const p = e.features[0].properties as any;
+      const coords = (e.features[0].geometry as any).coordinates;
+      const vulnCount = num(p.vulnCount) || 0;
+      const where = [p.city, p.country].filter((v: string) => v && v !== 'null').join(', ');
+      const product = [p.product, p.version].filter((v: string) => v && v !== 'null').join(' ');
+      popup(coords, popupCard({
+        accent: vulnCount > 0 ? '#FF3D3D' : '#B388FF',
+        kind: 'SHODAN HOST',
+        when: ago(p.seen) ? `seen ${ago(p.seen)}` : undefined,
+        chip: vulnCount > 0 ? { text: `${vulnCount} CVE${vulnCount === 1 ? '' : 's'}`, tone: 'red' } : undefined,
+        title: `${p.ip}:${p.port}`,
+        subtitle: product || p.title || undefined,
+        facts: [
+          { label: 'Organisation', value: p.org && p.org !== 'null' ? p.org : '', wide: true },
+          { label: 'Hostnames', value: p.hostnames || '', wide: true },
+          { label: 'Location', value: where },
+          { label: 'OS', value: p.os && p.os !== 'null' ? p.os : '' },
+          { label: 'ASN', value: p.asn && p.asn !== 'null' ? p.asn : '' },
+          { label: 'Transport', value: p.transport && p.transport !== 'null' ? String(p.transport).toUpperCase() : '' },
+          { label: 'CVEs', value: p.vulns || '', wide: true },
+          { label: 'Tags', value: p.tags || '', wide: true },
+        ],
+        note: 'Shodan places a host by its IP address, so this spot is approximate and often a city centre.',
+        source: 'Shodan',
+        coords,
+        actions: [{ label: 'Shodan host', href: `https://www.shodan.io/host/${encodeURIComponent(p.ip)}` }],
+      }));
+    });
+
     // ── GDELT Conflicts (with source article) ──
     map.on('click', 'gdelt-dots', e => {
       if (!e.features?.length) return;
@@ -1836,7 +1881,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     });
 
     // ── Generic hover for clickables ──
-    ['conflict-icons','cctv-dots','eq-circles','fires-heat','gdelt-dots','weather-dots','infra-dots','maritime-dots','choke-dots','news-dots','balloon-dots','rad-dots','ship-dots','sweep-device-dots','scan-targets-dots','sdk-sea','sdk-sea-glow','sdk-sea-atmo','sdk-air','sdk-air-glow','sdk-air-atmo','sdk-intel','sdk-intel-glow','sdk-intel-atmo','malware-dots','cyber-heads','gdelt-events-dots','cf-outage-dots','cf-attack-dots','alert-pin-dots'].forEach(layer => {
+    ['conflict-icons','cctv-dots','eq-circles','fires-heat','gdelt-dots','weather-dots','infra-dots','maritime-dots','choke-dots','news-dots','balloon-dots','rad-dots','ship-dots','sweep-device-dots','scan-targets-dots','sdk-sea','sdk-sea-glow','sdk-sea-atmo','sdk-air','sdk-air-glow','sdk-air-atmo','sdk-intel','sdk-intel-glow','sdk-intel-atmo','malware-dots','cyber-heads','gdelt-events-dots','cf-outage-dots','cf-attack-dots','shodan-dots','alert-pin-dots'].forEach(layer => {
       map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; });
     });
@@ -2580,6 +2625,25 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     })) : []);
   }, [mapReady, data.cf_attack_origins, (activeLayers as any).cf_attacks, setGeo]);
 
+  /* ── Shodan: hosts. Drawn a little apart so hosts sharing one IP-geolocation
+     centroid fan out; the card carries the real, approximate position. ── */
+  useEffect(() => {
+    if (!mapReady) return;
+    const al = activeLayers as any;
+    setGeo('shodan-hosts', al.shodan && data.shodan_hosts ? data.shodan_hosts.map((h: any) => {
+      const at = displayPosition(h);
+      return {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [at.lon, at.lat] },
+        properties: {
+          ip: h.ip, port: h.port, transport: h.transport, product: h.product, version: h.version, os: h.os,
+          org: h.org, isp: h.isp, asn: h.asn, hostnames: (h.hostnames || []).join(', '), tags: (h.tags || []).join(', '),
+          title: h.title, city: h.city, country: h.country, seen: h.seen, vulnCount: h.vulnCount, vulns: (h.vulns || []).join(', '),
+        },
+      };
+    }) : []);
+  }, [mapReady, data.shodan_hosts, (activeLayers as any).shodan, setGeo]);
+
   // Malware Threats
   useEffect(() => {
     if (!mapReady) return;
@@ -2930,6 +2994,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     setVis(['gdelt-events-dots'], (activeLayers as any).gdelt_events);
     setVis(['cf-outage-halo','cf-outage-dots','cf-outage-label'], (activeLayers as any).cf_outages);
     setVis(['cf-attack-dots','cf-attack-label'], (activeLayers as any).cf_attacks);
+    setVis(['shodan-halo','shodan-dots'], (activeLayers as any).shodan);
 
     setVis(['malware-glow','malware-dots','malware-label','malware-new-ring'], activeLayers.malware);
     setVis(['cyber-heads','cyber-labels'], (activeLayers as any).cyber_attacks);
